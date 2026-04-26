@@ -1,0 +1,1292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>资产管理系统</title>
+  <link rel="stylesheet" href="https://unpkg.com/element-plus@2.2.28/dist/index.css">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body, #app { height: 100%; }
+    body { font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif; }
+    .app-header { background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); display: flex; align-items: center; justify-content: space-between; padding: 0 24px; color: #fff; height: 60px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
+    .logo { display: flex; align-items: center; gap: 12px; }
+    .logo .title { font-size: 20px; font-weight: 600; letter-spacing: 1px; }
+    .header-right { display: flex; align-items: center; gap: 24px; }
+    .user-info { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: rgba(255,255,255,0.15); border-radius: 4px; }
+    .app-aside { background: #304156; }
+    .aside-menu { border-right: none; height: 100%; }
+    .aside-menu .el-menu-item, .aside-menu .el-sub-menu__title { height: 50px; line-height: 50px; }
+    .app-main { background: #f0f2f5; padding: 20px; overflow-y: auto; }
+    .page-container { background: #fff; border-radius: 8px; padding: 24px; min-height: calc(100vh - 140px); box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid #ebeef5; }
+    .page-title { font-size: 18px; font-weight: 600; color: #303133; margin: 0; }
+    .search-form { margin-bottom: 20px; padding: 20px; background: #f5f7fa; border-radius: 8px; }
+    .table-actions { display: flex; gap: 8px; }
+    .status-tag { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 4px; font-size: 12px; font-weight: 500; }
+    .status-normal { background: #e1f3d8; color: #67c23a; }
+    .status-using { background: #d9ecff; color: #409eff; }
+    .status-maintain { background: #fdf6ec; color: #e6a23c; }
+    .status-scrap { background: #fef0f0; color: #f56c6c; }
+    .status-pending { background: #ecf5ff; color: #409eff; }
+    .status-approved { background: #f0f9eb; color: #67c23a; }
+    .status-rejected { background: #fef0f0; color: #f56c6c; }
+    .stat-card { text-align: center; padding: 24px; border-radius: 12px; color: #fff; transition: transform 0.3s; }
+    .stat-card:hover { transform: translateY(-4px); }
+    .stat-card .stat-number { font-size: 36px; font-weight: 700; margin: 12px 0; }
+    .stat-card .stat-label { font-size: 14px; opacity: 0.95; }
+    .empty-data { text-align: center; padding: 60px 20px; color: #909399; }
+    .card-item { margin-bottom: 20px; }
+    .form-container { padding: 10px 0; }
+    .role-selector { display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: rgba(255,255,255,0.15); border-radius: 4px; cursor: pointer; transition: background 0.3s; }
+    .role-selector:hover { background: rgba(255,255,255,0.25); }
+    .timeline-card { border-left: 3px solid #409eff; margin-left: 8px; padding-left: 20px; position: relative; }
+    .timeline-card::before { content: ''; position: absolute; left: -7px; top: 20px; width: 12px; height: 12px; background: #409eff; border-radius: 50%; border: 2px solid #fff; }
+    .el-dialog__body { padding: 20px !important; }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <el-container style="height: 100vh">
+      <el-header class="app-header">
+        <div class="logo">
+          <el-icon :size="28"><OfficeBuilding /></el-icon>
+          <span class="title">资产管理系统</span>
+        </div>
+        <div class="header-right">
+          <el-dropdown trigger="click">
+            <div class="role-selector">
+              <el-icon :size="16"><UserFilled /></el-icon>
+              <span style="font-size: 14px;">{{ currentRole?.name || '请选择角色' }}</span>
+              <el-icon><ArrowDown /></el-icon>
+            </div>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-for="role in roles"
+                  :key="role.id"
+                  @click="switchRole(role.id)"
+                  :disabled="role.status !== 'active'"
+                  :class="{ 'is-active': role.id === currentRoleId }"
+                >
+                  {{ role.name }} ({{ role.code }})
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <div class="user-info">
+            <el-icon :size="18"><User /></el-icon>
+            <span style="font-size: 14px;">{{ currentUser?.name || '未登录' }}</span>
+          </div>
+        </div>
+      </el-header>
+      <el-container>
+        <el-aside width="220px" class="app-aside">
+          <el-menu
+            :default-active="activeMenu"
+            class="aside-menu"
+            background-color="#304156"
+            text-color="#bfcbd9"
+            active-text-color="#409EFF"
+            router
+          >
+            <el-menu-item index="/dashboard">
+              <el-icon><HomeFilled /></el-icon>
+              <span>首页</span>
+            </el-menu-item>
+            <el-sub-menu v-if="hasPermission('asset:view')" index="asset">
+              <template #title>
+                <el-icon><Box /></el-icon>
+                <span>资产管理</span>
+              </template>
+              <el-menu-item index="/asset/list">
+                <el-icon><List /></el-icon>
+                <span>资产台账</span>
+              </el-menu-item>
+              <el-menu-item index="/asset/lifecycle">
+                <el-icon><Timer /></el-icon>
+                <span>生命周期</span>
+              </el-menu-item>
+            </el-sub-menu>
+            <el-sub-menu v-if="hasPermission('workflow:view')" index="workflow">
+              <template #title>
+                <el-icon><Share /></el-icon>
+                <span>工作流</span>
+              </template>
+              <el-menu-item index="/workflow/apply">
+                <el-icon><Edit /></el-icon>
+                <span>我的申请</span>
+              </el-menu-item>
+              <el-menu-item index="/workflow/approve">
+                <el-icon><DocumentChecked /></el-icon>
+                <span>待我审批</span>
+              </el-menu-item>
+              <el-menu-item index="/workflow/history">
+                <el-icon><Clock /></el-icon>
+                <span>审批历史</span>
+              </el-menu-item>
+            </el-sub-menu>
+            <el-sub-menu v-if="hasPermission('system:view')" index="system">
+              <template #title>
+                <el-icon><Setting /></el-icon>
+                <span>系统管理</span>
+              </template>
+              <el-menu-item index="/system/user">
+                <el-icon><UserFilled /></el-icon>
+                <span>用户管理</span>
+              </el-menu-item>
+              <el-menu-item index="/system/role">
+                <el-icon><UserFilled /></el-icon>
+                <span>角色管理</span>
+              </el-menu-item>
+            </el-sub-menu>
+          </el-menu>
+        </el-aside>
+        <el-main class="app-main">
+          <router-view />
+        </el-main>
+      </el-container>
+    </el-container>
+  </div>
+
+  <script src="https://unpkg.com/vue@3.2.47/dist/vue.global.prod.js"></script>
+  <script src="https://unpkg.com/vue-router@4.1.6/dist/vue-router.global.prod.js"></script>
+  <script src="https://unpkg.com/pinia@2.0.33/dist/pinia.iife.prod.js"></script>
+  <script src="https://unpkg.com/element-plus@2.2.28/dist/index.full.js"></script>
+  <script src="https://unpkg.com/@element-plus/icons-vue@2.0.10/dist/index.iife.min.js"></script>
+
+  <script>
+    const { createApp, ref, computed, reactive, onMounted, watch, h, provide, inject, nextTick } = Vue;
+    const { createRouter, createWebHashHistory, useRouter, useRoute } = VueRouter;
+    const { createPinia, defineStore } = Pinia;
+
+    const STORAGE_PREFIX = 'zcgl_';
+    const storage = {
+      get(key) { try { const v = localStorage.getItem(STORAGE_PREFIX + key); return v ? JSON.parse(v) : null; } catch(e) { return null; } },
+      set(key, value) { try { localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(value)); return true; } catch(e) { return false; } },
+      remove(key) { try { localStorage.removeItem(STORAGE_PREFIX + key); return true; } catch(e) { return false; } }
+    };
+
+    const generateId = () => Date.now().toString(36) + Math.random().toString(36).substr(2);
+    const formatDate = (date) => { const d = new Date(date || Date.now()); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+    const formatDateTime = (date) => { const d = new Date(date || Date.now()); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`; };
+    const formatMoney = (value) => { if (!value) return '0.00'; return Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2 }); };
+
+    const initPermissions = [
+      { id: 'p1', name: '资产管理-查看', code: 'asset:view', type: 'menu', parentId: null },
+      { id: 'p2', name: '资产管理-新增', code: 'asset:add', type: 'button', parentId: 'p1' },
+      { id: 'p3', name: '资产管理-编辑', code: 'asset:edit', type: 'button', parentId: 'p1' },
+      { id: 'p4', name: '资产管理-删除', code: 'asset:delete', type: 'button', parentId: 'p1' },
+      { id: 'p5', name: '工作流-查看', code: 'workflow:view', type: 'menu', parentId: null },
+      { id: 'p6', name: '工作流-申请', code: 'workflow:apply', type: 'button', parentId: 'p5' },
+      { id: 'p7', name: '工作流-审批', code: 'workflow:approve', type: 'button', parentId: 'p5' },
+      { id: 'p8', name: '系统管理-查看', code: 'system:view', type: 'menu', parentId: null },
+      { id: 'p9', name: '系统管理-新增', code: 'system:add', type: 'button', parentId: 'p8' },
+      { id: 'p10', name: '系统管理-编辑', code: 'system:edit', type: 'button', parentId: 'p8' },
+      { id: 'p11', name: '系统管理-删除', code: 'system:delete', type: 'button', parentId: 'p8' }
+    ];
+
+    const initRoles = [
+      { id: 'r1', name: '超级管理员', code: 'admin', description: '拥有所有权限', permissions: ['p1','p2','p3','p4','p5','p6','p7','p8','p9','p10','p11'], status: 'active' },
+      { id: 'r2', name: '部门经理', code: 'manager', description: '拥有资产管理和审批权限', permissions: ['p1','p2','p3','p5','p6','p7'], status: 'active' },
+      { id: 'r3', name: '普通员工', code: 'employee', description: '拥有资产查看和申请权限', permissions: ['p1','p5','p6'], status: 'active' }
+    ];
+
+    const initUsers = [
+      { id: 'u1', username: 'admin', name: '张三', password: '123456', email: 'admin@example.com', phone: '13800138001', department: '总经办', roleIds: ['r1'], status: 'active' },
+      { id: 'u2', username: 'manager', name: '李四', password: '123456', email: 'manager@example.com', phone: '13800138002', department: '技术部', roleIds: ['r2'], status: 'active' },
+      { id: 'u3', username: 'employee', name: '王五', password: '123456', email: 'employee@example.com', phone: '13800138003', department: '技术部', roleIds: ['r3'], status: 'active' }
+    ];
+
+    const initAssets = [
+      { id: 'a1', assetNo: 'ZC2024001', name: '联想ThinkPad X1 Carbon', category: '电子设备', specification: '14英寸/i7-1365U/16GB/512GB', brand: '联想', purchaseDate: '2024-01-15', purchasePrice: 8999, supplier: '联想官方旗舰店', department: '技术部', user: '张三', location: '办公楼A座301室', status: 'using', description: '高性能商务笔记本电脑', createTime: '2024-01-15 10:00:00', updateTime: '2024-01-15 10:00:00' },
+      { id: 'a2', assetNo: 'ZC2024002', name: '戴尔显示器 U2723QE', category: '电子设备', specification: '27英寸/4K/IPS/Type-C', brand: '戴尔', purchaseDate: '2024-02-10', purchasePrice: 3999, supplier: '戴尔官方商城', department: '技术部', user: '李四', location: '办公楼A座302室', status: 'using', description: '4K高清显示器', createTime: '2024-02-10 14:30:00', updateTime: '2024-02-10 14:30:00' },
+      { id: 'a3', assetNo: 'ZC2024003', name: '惠普激光打印机 M479fdw', category: '办公设备', specification: '彩色激光/打印/复印/扫描/传真', brand: '惠普', purchaseDate: '2024-03-05', purchasePrice: 5299, supplier: '惠普京东自营店', department: '行政部', user: '王五', location: '办公楼B座101室', status: 'normal', description: '多功能彩色激光打印机', createTime: '2024-03-05 09:00:00', updateTime: '2024-03-05 09:00:00' },
+      { id: 'a4', assetNo: 'ZC2024004', name: '苹果MacBook Pro 16', category: '电子设备', specification: '16英寸/M3 Pro/18GB/512GB', brand: '苹果', purchaseDate: '2024-04-01', purchasePrice: 16999, supplier: '苹果官网', department: '设计部', user: '赵六', location: '办公楼A座201室', status: 'using', description: '专业设计笔记本电脑', createTime: '2024-04-01 11:00:00', updateTime: '2024-04-01 11:00:00' },
+      { id: 'a5', assetNo: 'ZC2024005', name: '华为MateStation B515', category: '电子设备', specification: '台式机/R7-4700G/16GB/512GB', brand: '华为', purchaseDate: '2024-05-10', purchasePrice: 4999, supplier: '华为商城', department: '财务部', user: '孙七', location: '办公楼B座201室', status: 'maintain', description: '商务台式电脑', createTime: '2024-05-10 15:00:00', updateTime: '2024-05-10 15:00:00' }
+    ];
+
+    const initWorkflows = [
+      { id: 'w1', workflowNo: 'WF2024001', type: 'receive', typeName: '资产领用', title: '申请领用笔记本电脑', applicant: '王五', applicantId: 'u3', department: '技术部', applyDate: '2024-06-01', assets: [{ id: 'a3', name: '惠普激光打印机 M479fdw', assetNo: 'ZC2024003' }], reason: '办公需要打印文档', status: 'pending', currentStep: 1, steps: [{ id: 's1', stepNo: 1, name: '部门经理审批', approver: '李四', approverId: 'u2', status: 'pending', comment: '', handleTime: null }], createTime: '2024-06-01 09:30:00', updateTime: '2024-06-01 09:30:00' }
+    ];
+
+    const initLifecycleRecords = [
+      { id: 'l1', assetId: 'a1', assetName: '联想ThinkPad X1 Carbon', assetNo: 'ZC2024001', type: 'purchase', typeName: '采购入库', operator: '张三', operateTime: '2024-01-15 10:00:00', beforeStatus: null, afterStatus: 'normal', description: '新购设备入库', remark: '' },
+      { id: 'l2', assetId: 'a1', assetName: '联想ThinkPad X1 Carbon', assetNo: 'ZC2024001', type: 'receive', typeName: '资产领用', operator: '李四', operateTime: '2024-01-20 14:00:00', beforeStatus: 'normal', afterStatus: 'using', description: '张三领用', remark: '领用部门：技术部' }
+    ];
+
+    if (!storage.get('initialized')) {
+      storage.set('permissions', initPermissions);
+      storage.set('roles', initRoles);
+      storage.set('users', initUsers);
+      storage.set('assets', initAssets);
+      storage.set('workflows', initWorkflows);
+      storage.set('lifecycleRecords', initLifecycleRecords);
+      storage.set('currentUserId', 'u1');
+      storage.set('currentRoleId', 'r1');
+      storage.set('initialized', true);
+    }
+
+    const useUserStore = defineStore('user', () => {
+      const users = ref(storage.get('users') || []);
+      const roles = ref(storage.get('roles') || []);
+      const permissions = ref(storage.get('permissions') || []);
+      const currentUserId = ref(storage.get('currentUserId') || null);
+      const currentRoleId = ref(storage.get('currentRoleId') || null);
+      const currentUser = computed(() => users.value.find(u => u.id === currentUserId.value) || null);
+      const currentRole = computed(() => roles.value.find(r => r.id === currentRoleId.value) || null);
+      const userPermissions = computed(() => {
+        if (!currentRole.value) return [];
+        const rolePermissions = currentRole.value.permissions || [];
+        return permissions.value.filter(p => rolePermissions.includes(p.id));
+      });
+      const userPermissionCodes = computed(() => userPermissions.value.map(p => p.code));
+      const hasPermission = (code) => userPermissionCodes.value.includes(code);
+      const switchRole = (roleId) => { currentRoleId.value = roleId; storage.set('currentRoleId', roleId); };
+      const addUser = (user) => { user.id = generateId(); user.createTime = formatDateTime(); users.value.push(user); storage.set('users', users.value); };
+      const updateUser = (userId, updates) => { const index = users.value.findIndex(u => u.id === userId); if (index !== -1) { users.value[index] = { ...users.value[index], ...updates }; storage.set('users', users.value); } };
+      const deleteUser = (userId) => { const index = users.value.findIndex(u => u.id === userId); if (index !== -1) { users.value.splice(index, 1); storage.set('users', users.value); } };
+      const addRole = (role) => { role.id = generateId(); roles.value.push(role); storage.set('roles', roles.value); };
+      const updateRole = (roleId, updates) => { const index = roles.value.findIndex(r => r.id === roleId); if (index !== -1) { roles.value[index] = { ...roles.value[index], ...updates }; storage.set('roles', roles.value); } };
+      const deleteRole = (roleId) => { const index = roles.value.findIndex(r => r.id === roleId); if (index !== -1) { roles.value.splice(index, 1); storage.set('roles', roles.value); } };
+      const refresh = () => { users.value = storage.get('users') || []; roles.value = storage.get('roles') || []; permissions.value = storage.get('permissions') || []; };
+      return { users, roles, permissions, currentUserId, currentRoleId, currentUser, currentRole, userPermissions, userPermissionCodes, hasPermission, switchRole, addUser, updateUser, deleteUser, addRole, updateRole, deleteRole, refresh };
+    });
+
+    const useAssetStore = defineStore('asset', () => {
+      const assets = ref(storage.get('assets') || []);
+      const lifecycleRecords = ref(storage.get('lifecycleRecords') || []);
+      const assetStatusMap = { normal: { label: '闲置', class: 'status-normal' }, using: { label: '使用中', class: 'status-using' }, maintain: { label: '维护中', class: 'status-maintain' }, scrap: { label: '已报废', class: 'status-scrap' } };
+      const getStatusInfo = (status) => assetStatusMap[status] || { label: '未知', class: '' };
+      const getAssetById = (id) => assets.value.find(a => a.id === id);
+      const generateAssetNo = () => { const year = new Date().getFullYear(); const prefix = `ZC${year}`; const maxNo = assets.value.filter(a => a.assetNo.startsWith(prefix)).map(a => parseInt(a.assetNo.slice(prefix.length))).reduce((max, curr) => Math.max(max, curr), 0); return `${prefix}${String(maxNo + 1).padStart(3, '0')}`; };
+      const addAsset = (asset) => { asset.id = generateId(); asset.assetNo = asset.assetNo || generateAssetNo(); asset.status = asset.status || 'normal'; asset.createTime = formatDateTime(); asset.updateTime = formatDateTime(); assets.value.push(asset); storage.set('assets', assets.value); return asset; };
+      const updateAsset = (assetId, updates) => { const index = assets.value.findIndex(a => a.id === assetId); if (index !== -1) { assets.value[index] = { ...assets.value[index], ...updates, updateTime: formatDateTime() }; storage.set('assets', assets.value); return assets.value[index]; } return null; };
+      const deleteAsset = (assetId) => { const index = assets.value.findIndex(a => a.id === assetId); if (index !== -1) { const asset = assets.value[index]; assets.value.splice(index, 1); storage.set('assets', assets.value); return asset; } return null; };
+      const searchAssets = (params) => { let result = [...assets.value]; if (params.keyword) { const keyword = params.keyword.toLowerCase(); result = result.filter(a => a.name.toLowerCase().includes(keyword) || a.assetNo.toLowerCase().includes(keyword) || a.brand.toLowerCase().includes(keyword)); } if (params.category) result = result.filter(a => a.category === params.category); if (params.status) result = result.filter(a => a.status === params.status); if (params.department) result = result.filter(a => a.department === params.department); return result; };
+      const getLifecycleRecordsByAssetId = (assetId) => lifecycleRecords.value.filter(r => r.assetId === assetId).sort((a, b) => new Date(b.operateTime) - new Date(a.operateTime));
+      const addLifecycleRecord = (record) => { record.id = generateId(); record.operateTime = record.operateTime || formatDateTime(); lifecycleRecords.value.push(record); storage.set('lifecycleRecords', lifecycleRecords.value); return record; };
+      const getStatistics = () => { const total = assets.value.length; const byStatus = {}; const byCategory = {}; let totalValue = 0; assets.value.forEach(asset => { byStatus[asset.status] = (byStatus[asset.status] || 0) + 1; byCategory[asset.category] = (byCategory[asset.category] || 0) + 1; totalValue += asset.purchasePrice || 0; }); return { total, byStatus, byCategory, totalValue }; };
+      const refresh = () => { assets.value = storage.get('assets') || []; lifecycleRecords.value = storage.get('lifecycleRecords') || []; };
+      return { assets, lifecycleRecords, assetStatusMap, getStatusInfo, getAssetById, generateAssetNo, addAsset, updateAsset, deleteAsset, searchAssets, getLifecycleRecordsByAssetId, addLifecycleRecord, getStatistics, refresh };
+    });
+
+    const useWorkflowStore = defineStore('workflow', () => {
+      const workflows = ref(storage.get('workflows') || []);
+      const workflowTypeMap = { receive: { label: '资产领用', icon: 'TakeawayBox' }, transfer: { label: '资产调拨', icon: 'Transfer' }, scrap: { label: '资产报废', icon: 'Delete' } };
+      const workflowStatusMap = { draft: { label: '草稿', class: '' }, pending: { label: '审批中', class: 'status-pending' }, approved: { label: '已通过', class: 'status-approved' }, rejected: { label: '已驳回', class: 'status-rejected' }, cancelled: { label: '已取消', class: '' } };
+      const getTypeInfo = (type) => workflowTypeMap[type] || { label: '未知类型', icon: 'QuestionFilled' };
+      const getStatusInfo = (status) => workflowStatusMap[status] || { label: '未知', class: '' };
+      const generateWorkflowNo = () => { const year = new Date().getFullYear(); const prefix = `WF${year}`; const maxNo = workflows.value.filter(w => w.workflowNo.startsWith(prefix)).map(w => parseInt(w.workflowNo.slice(prefix.length))).reduce((max, curr) => Math.max(max, curr), 0); return `${prefix}${String(maxNo + 1).padStart(3, '0')}`; };
+      const getWorkflowById = (id) => workflows.value.find(w => w.id === id);
+      const getMyPendingWorkflows = (userId) => { return workflows.value.filter(w => { if (w.status !== 'pending') return false; const currentStep = w.steps.find(s => s.stepNo === w.currentStep); return currentStep && currentStep.approverId === userId && currentStep.status === 'pending'; }); };
+      const createWorkflow = (workflow) => {
+        const userStore = useUserStore();
+        const user = userStore.currentUser;
+        workflow.id = generateId();
+        workflow.workflowNo = generateWorkflowNo();
+        workflow.status = 'pending';
+        workflow.currentStep = 1;
+        workflow.applicant = user?.name || '未知';
+        workflow.applicantId = user?.id;
+        workflow.department = user?.department;
+        workflow.applyDate = formatDate();
+        workflow.createTime = formatDateTime();
+        workflow.updateTime = formatDateTime();
+        const managers = userStore.users.filter(u => (u.roleIds || []).includes('r1') || (u.roleIds || []).includes('r2'));
+        const steps = [];
+        if (managers.length > 0) steps.push({ id: generateId(), stepNo: 1, name: '部门经理审批', approver: managers[0].name, approverId: managers[0].id, status: 'pending', comment: '', handleTime: null });
+        if (workflow.type === 'scrap') steps.push({ id: generateId(), stepNo: 2, name: '资产管理员确认', approver: managers[0]?.name || '管理员', approverId: managers[0]?.id || 'u1', status: 'pending', comment: '', handleTime: null });
+        workflow.steps = steps;
+        workflows.value.push(workflow);
+        storage.set('workflows', workflows.value);
+        return workflow;
+      };
+      const approveWorkflow = (workflowId, comment, isApproved) => {
+        const userStore = useUserStore();
+        const assetStore = useAssetStore();
+        const workflow = getWorkflowById(workflowId);
+        if (!workflow) return null;
+        const stepIndex = workflow.steps.findIndex(s => s.stepNo === workflow.currentStep && s.approverId === userStore.currentUserId && s.status === 'pending');
+        if (stepIndex === -1) return null;
+        workflow.steps[stepIndex] = { ...workflow.steps[stepIndex], status: isApproved ? 'approved' : 'rejected', comment: comment, handleTime: formatDateTime() };
+        if (!isApproved) { workflow.status = 'rejected'; } else {
+          const nextStep = workflow.steps.find(s => s.stepNo === workflow.currentStep + 1);
+          if (nextStep) { workflow.currentStep = nextStep.stepNo; } else {
+            workflow.status = 'approved';
+            workflow.assets.forEach(assetItem => {
+              if (workflow.type === 'receive') assetStore.updateAsset(assetItem.id, { status: 'using', user: workflow.applicant, department: workflow.department });
+              else if (workflow.type === 'scrap') assetStore.updateAsset(assetItem.id, { status: 'scrap' });
+              const asset = assetStore.getAssetById(assetItem.id);
+              if (asset) assetStore.addLifecycleRecord({ assetId: assetItem.id, assetName: asset.name, assetNo: asset.assetNo, type: workflow.type, typeName: workflow.typeName, operator: workflow.applicant, description: `${workflow.typeName}申请已通过，申请人：${workflow.applicant}`, remark: workflow.reason });
+            });
+          }
+        }
+        workflow.updateTime = formatDateTime();
+        storage.set('workflows', workflows.value);
+        return workflow;
+      };
+      const cancelWorkflow = (workflowId) => { const workflow = getWorkflowById(workflowId); if (workflow && workflow.status === 'pending') { workflow.status = 'cancelled'; workflow.updateTime = formatDateTime(); storage.set('workflows', workflows.value); return workflow; } return null; };
+      const searchWorkflows = (params) => {
+        let result = [...workflows.value];
+        if (params.type) result = result.filter(w => w.type === params.type);
+        if (params.status) result = result.filter(w => w.status === params.status);
+        if (params.keyword) { const keyword = params.keyword.toLowerCase(); result = result.filter(w => w.title.toLowerCase().includes(keyword) || w.workflowNo.toLowerCase().includes(keyword)); }
+        if (params.applicantId) result = result.filter(w => w.applicantId === params.applicantId);
+        return result.sort((a, b) => new Date(b.createTime) - new Date(a.createTime));
+      };
+      const refresh = () => { workflows.value = storage.get('workflows') || []; };
+      return { workflows, workflowTypeMap, workflowStatusMap, getTypeInfo, getStatusInfo, generateWorkflowNo, getWorkflowById, getMyPendingWorkflows, createWorkflow, approveWorkflow, cancelWorkflow, searchWorkflows, refresh };
+    });
+
+    const Dashboard = {
+      template: `
+        <div>
+          <div class="page-container">
+            <div class="page-header"><h2 class="page-title">数据概览</h2></div>
+            <el-row :gutter="20">
+              <el-col :xs="12" :sm="6"><div class="stat-card" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%)"><el-icon :size="36"><Box /></el-icon><div class="stat-number">{{ statistics.total }}</div><div class="stat-label">资产总数</div></div></el-col>
+              <el-col :xs="12" :sm="6"><div class="stat-card" style="background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%)"><el-icon :size="36"><UserFilled /></el-icon><div class="stat-number">{{ statistics.byStatus.using || 0 }}</div><div class="stat-label">使用中</div></div></el-col>
+              <el-col :xs="12" :sm="6"><div class="stat-card" style="background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%)"><el-icon :size="36"><Warning /></el-icon><div class="stat-number">{{ statistics.byStatus.maintain || 0 }}</div><div class="stat-label">维护中</div></div></el-col>
+              <el-col :xs="12" :sm="6"><div class="stat-card" style="background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)"><el-icon :size="36"><Money /></el-icon><div class="stat-number">¥{{ formatMoney(statistics.totalValue) }}</div><div class="stat-label">资产总值</div></div></el-col>
+            </el-row>
+            <el-row :gutter="20" style="margin-top: 24px;">
+              <el-col :span="12">
+                <el-card class="card-item"><template #header><span style="font-weight: 600;">资产状态分布</span></template>
+                  <el-table :data="statusTableData" border>
+                    <el-table-column prop="label" label="状态" width="100"><template #default="{ row }"><span :class="['status-tag', row.class]">{{ row.label }}</span></template></el-table-column>
+                    <el-table-column prop="count" label="数量" width="80" />
+                    <el-table-column prop="percentage" label="占比"><template #default="{ row }"><el-progress :percentage="row.percentage" :stroke-width="10" :show-text="false" /><span style="margin-left: 8px; font-size: 12px;">{{ row.percentage }}%</span></template></el-table-column>
+                  </el-table>
+                </el-card>
+              </el-col>
+              <el-col :span="12">
+                <el-card class="card-item"><template #header><div style="display: flex; justify-content: space-between; align-items: center;"><span style="font-weight: 600;">待办事项</span><el-button type="primary" link size="small" @click="goToApprove" v-if="pendingWorkflows.length > 0">查看全部</el-button></div></template>
+                  <div v-if="pendingWorkflows.length === 0" class="empty-data"><el-icon :size="48" color="#c0c4cc"><CircleCheck /></el-icon><p style="margin-top: 12px;">暂无待办事项</p></div>
+                  <div v-else style="max-height: 280px; overflow-y: auto;">
+                    <div v-for="workflow in pendingWorkflows.slice(0, 5)" :key="workflow.id" style="padding: 16px; border: 1px solid #ebeef5; border-radius: 8px; margin-bottom: 12px; cursor: pointer;" @click="goToApprove">
+                      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;"><span style="font-weight: 600; color: #409eff;">{{ workflow.typeName }}</span><span class="status-tag status-pending">待审批</span></div>
+                      <div style="font-size: 14px; color: #303133; margin-bottom: 8px;">{{ workflow.title }}</div>
+                      <div style="display: flex; justify-content: space-between; font-size: 12px; color: #909399;"><span>申请人：{{ workflow.applicant }}</span><span>{{ workflow.applyDate }}</span></div>
+                    </div>
+                  </div>
+                </el-card>
+              </el-col>
+            </el-row>
+            <el-row :gutter="20" style="margin-top: 24px;">
+              <el-col :span="24">
+                <el-card class="card-item"><template #header><div style="display: flex; justify-content: space-between; align-items: center;"><span style="font-weight: 600;">最新资产</span><el-button type="primary" link @click="goToAssetList">查看全部</el-button></div></template>
+                  <el-table :data="recentAssets" border>
+                    <el-table-column prop="assetNo" label="资产编号" width="140" />
+                    <el-table-column prop="name" label="资产名称" min-width="200" />
+                    <el-table-column prop="category" label="分类" width="100" />
+                    <el-table-column prop="brand" label="品牌" width="100" />
+                    <el-table-column prop="purchasePrice" label="采购价格" width="120"><template #default="{ row }">¥{{ formatMoney(row.purchasePrice) }}</template></el-table-column>
+                    <el-table-column prop="status" label="状态" width="100"><template #default="{ row }"><span :class="['status-tag', assetStore.getStatusInfo(row.status).class]">{{ assetStore.getStatusInfo(row.status).label }}</span></template></el-table-column>
+                  </el-table>
+                </el-card>
+              </el-col>
+            </el-row>
+          </div>
+        </div>
+      `,
+      setup() {
+        const router = useRouter();
+        const assetStore = useAssetStore();
+        const workflowStore = useWorkflowStore();
+        const userStore = useUserStore();
+        const statistics = computed(() => assetStore.getStatistics());
+        const statusTableData = computed(() => {
+          const data = [];
+          const total = statistics.value.total || 1;
+          for (const [status, info] of Object.entries(assetStore.assetStatusMap)) {
+            const count = statistics.value.byStatus[status] || 0;
+            data.push({ status, label: info.label, class: info.class, count, percentage: Math.round((count / total) * 100) });
+          }
+          return data;
+        });
+        const recentAssets = computed(() => [...assetStore.assets].sort((a, b) => new Date(b.createTime) - new Date(a.createTime)).slice(0, 5));
+        const pendingWorkflows = computed(() => workflowStore.getMyPendingWorkflows(userStore.currentUserId));
+        const goToAssetList = () => router.push('/asset/list');
+        const goToApprove = () => router.push('/workflow/approve');
+        onMounted(() => { assetStore.refresh(); workflowStore.refresh(); });
+        return { statistics, statusTableData, recentAssets, pendingWorkflows, assetStore, formatMoney, goToAssetList, goToApprove };
+      }
+    };
+
+    const AssetList = {
+      template: `
+        <div>
+          <div class="page-container">
+            <div class="page-header">
+              <h2 class="page-title">资产台账</h2>
+              <div>
+                <el-button type="primary" @click="handleAdd" v-if="hasPermission('asset:add')"><el-icon><Plus /></el-icon>新增资产</el-button>
+                <el-button type="success" @click="handleBatchReceive" v-if="hasPermission('workflow:apply')" style="margin-left: 8px;"><el-icon><TakeawayBox /></el-icon>批量领用</el-button>
+              </div>
+            </div>
+            <el-form :inline="true" :model="searchForm" class="search-form">
+              <el-form-item label="关键词"><el-input v-model="searchForm.keyword" placeholder="资产名称/编号/品牌" clearable style="width: 200px" /></el-form-item>
+              <el-form-item label="分类">
+                <el-select v-model="searchForm.category" placeholder="请选择" clearable style="width: 150px">
+                  <el-option label="电子设备" value="电子设备" /><el-option label="办公设备" value="办公设备" /><el-option label="家具用具" value="家具用具" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="状态">
+                <el-select v-model="searchForm.status" placeholder="请选择" clearable style="width: 150px">
+                  <el-option v-for="(info, status) in assetStore.assetStatusMap" :key="status" :label="info.label" :value="status" />
+                </el-select>
+              </el-form-item>
+              <el-form-item><el-button type="primary" @click="handleSearch"><el-icon><Search /></el-icon>搜索</el-button><el-button @click="handleReset"><el-icon><Refresh /></el-icon>重置</el-button></el-form-item>
+            </el-form>
+            <el-table :data="tableData" border style="width: 100%" @selection-change="handleSelectionChange">
+              <el-table-column type="selection" width="55" />
+              <el-table-column prop="assetNo" label="资产编号" width="140" />
+              <el-table-column prop="name" label="资产名称" min-width="180" />
+              <el-table-column prop="category" label="分类" width="100" />
+              <el-table-column prop="brand" label="品牌" width="100" />
+              <el-table-column prop="purchasePrice" label="价格" width="100"><template #default="{ row }">¥{{ formatMoney(row.purchasePrice) }}</template></el-table-column>
+              <el-table-column prop="department" label="部门" width="100" />
+              <el-table-column prop="status" label="状态" width="100"><template #default="{ row }"><span :class="['status-tag', assetStore.getStatusInfo(row.status).class]">{{ assetStore.getStatusInfo(row.status).label }}</span></template></el-table-column>
+              <el-table-column label="操作" width="150" fixed="right">
+                <template #default="{ row }">
+                  <div class="table-actions">
+                    <el-button type="primary" link size="small" @click="handleView(row)"><el-icon><View /></el-icon>详情</el-button>
+                    <el-button type="primary" link size="small" @click="handleEdit(row)" v-if="hasPermission('asset:edit')"><el-icon><Edit /></el-icon>编辑</el-button>
+                    <el-button type="danger" link size="small" @click="handleDelete(row)" v-if="hasPermission('asset:delete')"><el-icon><Delete /></el-icon>删除</el-button>
+                  </div>
+                </template>
+              </el-table-column>
+            </el-table>
+            <el-pagination v-model:current-page="pagination.currentPage" v-model:page-size="pagination.pageSize" :page-sizes="[10, 20, 50]" :total="pagination.total" layout="total, sizes, prev, pager, next, jumper" @size-change="handleSizeChange" @current-change="handleCurrentChange" style="margin-top: 20px; justify-content: flex-end;" />
+          </div>
+          <el-dialog v-model="dialogVisible" :title="dialogTitle" width="700px" :close-on-click-modal="false">
+            <el-form :model="form" :rules="rules" label-width="100px" class="form-container">
+              <el-row :gutter="20">
+                <el-col :span="12"><el-form-item label="资产编号"><el-input v-model="form.assetNo" :disabled="isEdit" /></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="资产名称" prop="name"><el-input v-model="form.name" placeholder="请输入资产名称" /></el-form-item></el-col>
+              </el-row>
+              <el-row :gutter="20">
+                <el-col :span="12"><el-form-item label="资产分类" prop="category">
+                  <el-select v-model="form.category" placeholder="请选择" style="width: 100%">
+                    <el-option label="电子设备" value="电子设备" /><el-option label="办公设备" value="办公设备" /><el-option label="家具用具" value="家具用具" />
+                  </el-select>
+                </el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="品牌"><el-input v-model="form.brand" placeholder="请输入品牌" /></el-form-item></el-col>
+              </el-row>
+              <el-row :gutter="20">
+                <el-col :span="12"><el-form-item label="采购日期"><el-date-picker v-model="form.purchaseDate" type="date" value-format="YYYY-MM-DD" placeholder="请选择日期" style="width: 100%" /></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="采购价格"><el-input-number v-model="form.purchasePrice" :min="0" :precision="2" placeholder="请输入价格" style="width: 100%" /></el-form-item></el-col>
+              </el-row>
+              <el-row :gutter="20">
+                <el-col :span="12"><el-form-item label="所属部门">
+                  <el-select v-model="form.department" placeholder="请选择" style="width: 100%">
+                    <el-option label="总经办" value="总经办" /><el-option label="技术部" value="技术部" /><el-option label="行政部" value="行政部" /><el-option label="设计部" value="设计部" /><el-option label="财务部" value="财务部" />
+                  </el-select>
+                </el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="使用人"><el-input v-model="form.user" placeholder="请输入使用人" /></el-form-item></el-col>
+              </el-row>
+              <el-row :gutter="20">
+                <el-col :span="12"><el-form-item label="存放地点"><el-input v-model="form.location" placeholder="请输入存放地点" /></el-form-item></el-col>
+                <el-col :span="12"><el-form-item label="资产状态">
+                  <el-select v-model="form.status" placeholder="请选择" style="width: 100%">
+                    <el-option v-for="(info, status) in assetStore.assetStatusMap" :key="status" :label="info.label" :value="status" />
+                  </el-select>
+                </el-form-item></el-col>
+              </el-row>
+              <el-row :gutter="20"><el-col :span="24"><el-form-item label="备注"><el-input v-model="form.description" type="textarea" :rows="3" placeholder="请输入备注" /></el-form-item></el-col></el-row>
+            </el-form>
+            <template #footer><el-button @click="dialogVisible = false">取消</el-button><el-button type="primary" @click="handleSubmit">确定</el-button></template>
+          </el-dialog>
+          <el-dialog v-model="receiveDialogVisible" title="资产领用申请" width="600px">
+            <el-form :model="receiveForm" label-width="100px">
+              <el-form-item label="申请原因"><el-input v-model="receiveForm.reason" type="textarea" :rows="3" placeholder="请输入申请原因" /></el-form-item>
+              <el-form-item label="领用资产">
+                <el-table :data="selectedAssets" border size="small" max-height="200">
+                  <el-table-column prop="assetNo" label="资产编号" width="140" />
+                  <el-table-column prop="name" label="资产名称" />
+                  <el-table-column prop="brand" label="品牌" width="100" />
+                </el-table>
+              </el-form-item>
+            </el-form>
+            <template #footer><el-button @click="receiveDialogVisible = false">取消</el-button><el-button type="primary" @click="handleSubmitReceive">提交申请</el-button></template>
+          </el-dialog>
+          <el-dialog v-model="detailDialogVisible" title="资产详情" width="600px">
+            <el-descriptions :column="2" border>
+              <el-descriptions-item label="资产编号">{{ currentAsset.assetNo }}</el-descriptions-item>
+              <el-descriptions-item label="资产名称">{{ currentAsset.name }}</el-descriptions-item>
+              <el-descriptions-item label="资产分类">{{ currentAsset.category }}</el-descriptions-item>
+              <el-descriptions-item label="品牌">{{ currentAsset.brand }}</el-descriptions-item>
+              <el-descriptions-item label="规格型号">{{ currentAsset.specification }}</el-descriptions-item>
+              <el-descriptions-item label="采购价格">¥{{ formatMoney(currentAsset.purchasePrice) }}</el-descriptions-item>
+              <el-descriptions-item label="采购日期">{{ currentAsset.purchaseDate }}</el-descriptions-item>
+              <el-descriptions-item label="所属部门">{{ currentAsset.department }}</el-descriptions-item>
+              <el-descriptions-item label="使用人">{{ currentAsset.user }}</el-descriptions-item>
+              <el-descriptions-item label="存放地点">{{ currentAsset.location }}</el-descriptions-item>
+              <el-descriptions-item label="当前状态"><span :class="['status-tag', assetStore.getStatusInfo(currentAsset.status).class]">{{ assetStore.getStatusInfo(currentAsset.status).label }}</span></el-descriptions-item>
+              <el-descriptions-item label="备注" :span="2">{{ currentAsset.description }}</el-descriptions-item>
+            </el-descriptions>
+            <template #footer><el-button @click="detailDialogVisible = false">关闭</el-button></template>
+          </el-dialog>
+        </div>
+      `,
+      setup() {
+        const assetStore = useAssetStore();
+        const workflowStore = useWorkflowStore();
+        const userStore = useUserStore();
+        const dialogVisible = ref(false);
+        const receiveDialogVisible = ref(false);
+        const detailDialogVisible = ref(false);
+        const isEdit = ref(false);
+        const selectedAssets = ref([]);
+        const currentAsset = ref({});
+        const searchForm = reactive({ keyword: '', category: '', status: '', department: '' });
+        const pagination = reactive({ currentPage: 1, pageSize: 10, total: 0 });
+        const form = reactive({ id: '', assetNo: '', name: '', category: '', brand: '', purchaseDate: '', purchasePrice: 0, department: '', user: '', location: '', status: 'normal', description: '' });
+        const receiveForm = reactive({ reason: '' });
+        const rules = { name: [{ required: true, message: '请输入资产名称', trigger: 'blur' }], category: [{ required: true, message: '请选择资产分类', trigger: 'change' }] };
+        const filteredAssets = computed(() => assetStore.searchAssets(searchForm));
+        const tableData = computed(() => { const start = (pagination.currentPage - 1) * pagination.pageSize; const end = start + pagination.pageSize; return filteredAssets.value.slice(start, end); });
+        const dialogTitle = computed(() => isEdit.value ? '编辑资产' : '新增资产');
+        const hasPermission = (code) => userStore.hasPermission(code);
+        const refreshData = () => { assetStore.refresh(); pagination.total = filteredAssets.value.length; };
+        onMounted(refreshData);
+        const handleSearch = () => { pagination.currentPage = 1; pagination.total = filteredAssets.value.length; };
+        const handleReset = () => { searchForm.keyword = ''; searchForm.category = ''; searchForm.status = ''; searchForm.department = ''; handleSearch(); };
+        const handleSizeChange = (size) => pagination.pageSize = size;
+        const handleCurrentChange = (page) => pagination.currentPage = page;
+        const handleSelectionChange = (selection) => selectedAssets.value = selection;
+        const handleView = (row) => { currentAsset.value = row; detailDialogVisible.value = true; };
+        const resetForm = () => { Object.assign(form, { id: '', assetNo: '', name: '', category: '', brand: '', purchaseDate: '', purchasePrice: 0, department: '', user: '', location: '', status: 'normal', description: '' }); };
+        const handleAdd = () => { resetForm(); form.assetNo = assetStore.generateAssetNo(); isEdit.value = false; dialogVisible.value = true; };
+        const handleEdit = (row) => { resetForm(); Object.assign(form, { ...row }); isEdit.value = true; dialogVisible.value = true; };
+        const handleDelete = (row) => {
+          ElementPlus.ElMessageBox.confirm('确定要删除该资产吗？', '提示', { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' })
+            .then(() => { assetStore.deleteAsset(row.id); refreshData(); ElementPlus.ElMessage.success('删除成功'); })
+            .catch(() => {});
+        };
+        const handleSubmit = () => {
+          if (!form.name || !form.category) { ElementPlus.ElMessage.warning('请填写必填项'); return; }
+          if (isEdit.value) { assetStore.updateAsset(form.id, form); ElementPlus.ElMessage.success('修改成功'); }
+          else { assetStore.addAsset({ ...form }); ElementPlus.ElMessage.success('新增成功'); }
+          dialogVisible.value = false; refreshData();
+        };
+        const handleBatchReceive = () => {
+          if (selectedAssets.value.length === 0) { ElementPlus.ElMessage.warning('请先选择要领用的资产'); return; }
+          receiveForm.reason = ''; receiveDialogVisible.value = true;
+        };
+        const handleSubmitReceive = () => {
+          if (!receiveForm.reason) { ElementPlus.ElMessage.warning('请输入申请原因'); return; }
+          workflowStore.createWorkflow({ type: 'receive', typeName: '资产领用', title: '领用' + selectedAssets.value.length + '件资产', assets: selectedAssets.value.map(a => ({ id: a.id, name: a.name, assetNo: a.assetNo })), reason: receiveForm.reason });
+          ElementPlus.ElMessage.success('申请已提交，请等待审批');
+          receiveDialogVisible.value = false; selectedAssets.value = [];
+        };
+        return { dialogVisible, receiveDialogVisible, detailDialogVisible, isEdit, selectedAssets, currentAsset, searchForm, pagination, form, receiveForm, rules, filteredAssets, tableData, dialogTitle, hasPermission, assetStore, formatMoney, handleSearch, handleReset, handleSizeChange, handleCurrentChange, handleSelectionChange, handleView, handleAdd, handleEdit, handleDelete, handleSubmit, handleBatchReceive, handleSubmitReceive };
+      }
+    };
+
+    const WorkflowApply = {
+      template: `
+        <div>
+          <div class="page-container">
+            <div class="page-header">
+              <h2 class="page-title">我的申请</h2>
+              <el-button type="primary" @click="handleAddApply"><el-icon><Plus /></el-icon>新建申请</el-button>
+            </div>
+            <el-form :inline="true" :model="searchForm" class="search-form">
+              <el-form-item label="申请类型">
+                <el-select v-model="searchForm.type" placeholder="请选择" clearable style="width: 150px">
+                  <el-option v-for="(info, type) in workflowStore.workflowTypeMap" :key="type" :label="info.label" :value="type" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="审批状态">
+                <el-select v-model="searchForm.status" placeholder="请选择" clearable style="width: 150px">
+                  <el-option v-for="(info, status) in workflowStore.workflowStatusMap" :key="status" :label="info.label" :value="status" />
+                </el-select>
+              </el-form-item>
+              <el-form-item><el-button type="primary" @click="handleSearch"><el-icon><Search /></el-icon>搜索</el-button><el-button @click="handleReset"><el-icon><Refresh /></el-icon>重置</el-button></el-form-item>
+            </el-form>
+            <el-table :data="tableData" border>
+              <el-table-column prop="workflowNo" label="流程编号" width="140" />
+              <el-table-column prop="typeName" label="申请类型" width="120" />
+              <el-table-column prop="title" label="申请标题" min-width="200" />
+              <el-table-column prop="applyDate" label="申请日期" width="120" />
+              <el-table-column prop="status" label="审批状态" width="100">
+                <template #default="{ row }"><span :class="['status-tag', workflowStore.getStatusInfo(row.status).class]">{{ workflowStore.getStatusInfo(row.status).label }}</span></template>
+              </el-table-column>
+              <el-table-column prop="currentStep" label="当前环节" width="120">
+                <template #default="{ row }">
+                  <span v-if="row.status === 'pending'">第{{ row.currentStep }}步：{{ row.steps.find(s => s.stepNo === row.currentStep)?.name }}</span>
+                  <span v-else>{{ workflowStore.getStatusInfo(row.status).label }}</span>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="180" fixed="right">
+                <template #default="{ row }">
+                  <div class="table-actions">
+                    <el-button type="primary" link size="small" @click="handleView(row)"><el-icon><View /></el-icon>详情</el-button>
+                    <el-button type="warning" link size="small" @click="handleCancel(row)" v-if="row.status === 'pending'"><el-icon><CircleClose /></el-icon>撤销</el-button>
+                  </div>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+          <el-dialog v-model="dialogVisible" title="新建申请" width="600px">
+            <el-form :model="applyForm" label-width="100px">
+              <el-form-item label="申请类型" required>
+                <el-select v-model="applyForm.type" placeholder="请选择申请类型" style="width: 100%">
+                  <el-option v-for="(info, type) in workflowStore.workflowTypeMap" :key="type" :label="info.label" :value="type" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="申请标题" required>
+                <el-input v-model="applyForm.title" placeholder="请输入申请标题" />
+              </el-form-item>
+              <el-form-item label="选择资产" required>
+                <el-select v-model="applyForm.assets" multiple filterable placeholder="请选择资产" style="width: 100%">
+                  <el-option v-for="asset in availableAssets" :key="asset.id" :label="asset.name + ' (' + asset.assetNo + ')'" :value="asset" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="申请原因">
+                <el-input v-model="applyForm.reason" type="textarea" :rows="4" placeholder="请输入申请原因" />
+              </el-form-item>
+              <el-form-item label="调拨部门" v-if="applyForm.type === 'transfer'">
+                <el-select v-model="applyForm.toDepartment" placeholder="请选择调拨到的部门" style="width: 100%">
+                  <el-option label="总经办" value="总经办" /><el-option label="技术部" value="技术部" /><el-option label="行政部" value="行政部" /><el-option label="设计部" value="设计部" /><el-option label="财务部" value="财务部" />
+                </el-select>
+              </el-form-item>
+            </el-form>
+            <template #footer><el-button @click="dialogVisible = false">取消</el-button><el-button type="primary" @click="handleSubmitApply">提交申请</el-button></template>
+          </el-dialog>
+          <el-dialog v-model="detailDialogVisible" title="申请详情" width="650px">
+            <el-descriptions :column="2" border>
+              <el-descriptions-item label="流程编号">{{ currentWorkflow.workflowNo }}</el-descriptions-item>
+              <el-descriptions-item label="申请类型">{{ currentWorkflow.typeName }}</el-descriptions-item>
+              <el-descriptions-item label="申请标题" :span="2">{{ currentWorkflow.title }}</el-descriptions-item>
+              <el-descriptions-item label="申请人">{{ currentWorkflow.applicant }}</el-descriptions-item>
+              <el-descriptions-item label="所属部门">{{ currentWorkflow.department }}</el-descriptions-item>
+              <el-descriptions-item label="申请日期">{{ currentWorkflow.applyDate }}</el-descriptions-item>
+              <el-descriptions-item label="审批状态">
+                <span :class="['status-tag', workflowStore.getStatusInfo(currentWorkflow.status).class]">{{ workflowStore.getStatusInfo(currentWorkflow.status).label }}</span>
+              </el-descriptions-item>
+              <el-descriptions-item label="申请原因" :span="2">{{ currentWorkflow.reason }}</el-descriptions-item>
+            </el-descriptions>
+            <div style="margin-top: 20px;">
+              <h4 style="margin-bottom: 12px; font-weight: 600;">涉及资产：</h4>
+              <el-table :data="currentWorkflow.assets" border size="small">
+                <el-table-column prop="assetNo" label="资产编号" width="140" />
+                <el-table-column prop="name" label="资产名称" />
+              </el-table>
+            </div>
+            <div style="margin-top: 20px;">
+              <h4 style="margin-bottom: 12px; font-weight: 600;">审批进度：</h4>
+              <el-steps :active="activeStep" finish-status="success" align-center>
+                <el-step v-for="step in currentWorkflow.steps" :key="step.id" :title="step.name" :description="stepDescription(step)" />
+              </el-steps>
+            </div>
+            <template #footer><el-button @click="detailDialogVisible = false">关闭</el-button></template>
+          </el-dialog>
+        </div>
+      `,
+      setup() {
+        const userStore = useUserStore();
+        const assetStore = useAssetStore();
+        const workflowStore = useWorkflowStore();
+        const dialogVisible = ref(false);
+        const detailDialogVisible = ref(false);
+        const currentWorkflow = ref({});
+        const searchForm = reactive({ type: '', status: '' });
+        const applyForm = reactive({ type: '', title: '', assets: [], reason: '', toDepartment: '' });
+        const availableAssets = computed(() => assetStore.assets.filter(a => a.status !== 'scrap'));
+        const filteredWorkflows = computed(() => {
+          const params = { ...searchForm, applicantId: userStore.currentUserId };
+          return workflowStore.searchWorkflows(params);
+        });
+        const tableData = computed(() => filteredWorkflows.value);
+        const activeStep = computed(() => {
+          if (!currentWorkflow.value || !currentWorkflow.value.steps) return 0;
+          if (currentWorkflow.value.status === 'approved') return currentWorkflow.value.steps.length;
+          if (currentWorkflow.value.status === 'rejected') {
+            const rejectedStep = currentWorkflow.value.steps.findIndex(s => s.status === 'rejected');
+            return rejectedStep >= 0 ? rejectedStep : 0;
+          }
+          return (currentWorkflow.value.currentStep || 1) - 1;
+        });
+        const stepDescription = (step) => {
+          if (step.status === 'approved') return `已通过 - ${step.handleTime || ''}`;
+          if (step.status === 'rejected') return `已驳回 - ${step.handleTime || ''}`;
+          return '待审批';
+        };
+        const refreshData = () => { assetStore.refresh(); workflowStore.refresh(); };
+        onMounted(refreshData);
+        const handleSearch = () => {};
+        const handleReset = () => { searchForm.type = ''; searchForm.status = ''; };
+        const handleAddApply = () => {
+          applyForm.type = ''; applyForm.title = ''; applyForm.assets = []; applyForm.reason = ''; applyForm.toDepartment = '';
+          dialogVisible.value = true;
+        };
+        const handleSubmitApply = () => {
+          if (!applyForm.type || !applyForm.title || applyForm.assets.length === 0) {
+            ElementPlus.ElMessage.warning('请填写必填项并选择资产'); return;
+          }
+          workflowStore.createWorkflow({
+            type: applyForm.type,
+            typeName: workflowStore.getTypeInfo(applyForm.type).label,
+            title: applyForm.title,
+            assets: applyForm.assets.map(a => ({ id: a.id, name: a.name, assetNo: a.assetNo })),
+            reason: applyForm.reason,
+            toDepartment: applyForm.toDepartment
+          });
+          ElementPlus.ElMessage.success('申请已提交');
+          dialogVisible.value = false;
+          refreshData();
+        };
+        const handleView = (row) => { currentWorkflow.value = row; detailDialogVisible.value = true; };
+        const handleCancel = (row) => {
+          ElementPlus.ElMessageBox.confirm('确定要撤销该申请吗？', '提示', { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' })
+            .then(() => { workflowStore.cancelWorkflow(row.id); ElementPlus.ElMessage.success('已撤销'); refreshData(); })
+            .catch(() => {});
+        };
+        return { workflowStore, dialogVisible, detailDialogVisible, currentWorkflow, searchForm, applyForm, availableAssets, filteredWorkflows, tableData, activeStep, stepDescription, handleSearch, handleReset, handleAddApply, handleSubmitApply, handleView, handleCancel };
+      }
+    };
+
+    const WorkflowApprove = {
+      template: `
+        <div>
+          <div class="page-container">
+            <div class="page-header"><h2 class="page-title">待我审批</h2></div>
+            <el-table :data="tableData" border v-loading="loading">
+              <el-table-column prop="workflowNo" label="流程编号" width="140" />
+              <el-table-column prop="typeName" label="申请类型" width="120" />
+              <el-table-column prop="title" label="申请标题" min-width="200" />
+              <el-table-column prop="applicant" label="申请人" width="100" />
+              <el-table-column prop="department" label="所属部门" width="100" />
+              <el-table-column prop="applyDate" label="申请日期" width="120" />
+              <el-table-column label="操作" width="200" fixed="right">
+                <template #default="{ row }">
+                  <div class="table-actions">
+                    <el-button type="primary" link size="small" @click="handleView(row)"><el-icon><View /></el-icon>详情</el-button>
+                    <el-button type="success" link size="small" @click="handleApprove(row)"><el-icon><CircleCheck /></el-icon>通过</el-button>
+                    <el-button type="danger" link size="small" @click="handleReject(row)"><el-icon><CircleClose /></el-icon>驳回</el-button>
+                  </div>
+                </template>
+              </el-table-column>
+            </el-table>
+            <div v-if="tableData.length === 0" class="empty-data">
+              <el-icon :size="48" color="#c0c4cc"><CircleCheck /></el-icon>
+              <p style="margin-top: 12px;">暂无待审批事项</p>
+            </div>
+          </div>
+          <el-dialog v-model="detailDialogVisible" title="审批详情" width="650px">
+            <el-descriptions :column="2" border>
+              <el-descriptions-item label="流程编号">{{ currentWorkflow.workflowNo }}</el-descriptions-item>
+              <el-descriptions-item label="申请类型">{{ currentWorkflow.typeName }}</el-descriptions-item>
+              <el-descriptions-item label="申请标题" :span="2">{{ currentWorkflow.title }}</el-descriptions-item>
+              <el-descriptions-item label="申请人">{{ currentWorkflow.applicant }}</el-descriptions-item>
+              <el-descriptions-item label="所属部门">{{ currentWorkflow.department }}</el-descriptions-item>
+              <el-descriptions-item label="申请日期">{{ currentWorkflow.applyDate }}</el-descriptions-item>
+              <el-descriptions-item label="申请原因" :span="2">{{ currentWorkflow.reason }}</el-descriptions-item>
+            </el-descriptions>
+            <div style="margin-top: 20px;">
+              <h4 style="margin-bottom: 12px; font-weight: 600;">涉及资产：</h4>
+              <el-table :data="currentWorkflow.assets" border size="small">
+                <el-table-column prop="assetNo" label="资产编号" width="140" />
+                <el-table-column prop="name" label="资产名称" />
+              </el-table>
+            </div>
+            <div style="margin-top: 20px;">
+              <h4 style="margin-bottom: 12px; font-weight: 600;">审批意见：</h4>
+              <el-input v-model="approveComment" type="textarea" :rows="3" placeholder="请输入审批意见（选填）" />
+            </div>
+            <template #footer>
+              <el-button @click="detailDialogVisible = false">关闭</el-button>
+              <el-button type="danger" @click="doReject">驳回</el-button>
+              <el-button type="primary" @click="doApprove">通过</el-button>
+            </template>
+          </el-dialog>
+        </div>
+      `,
+      setup() {
+        const userStore = useUserStore();
+        const workflowStore = useWorkflowStore();
+        const loading = ref(false);
+        const detailDialogVisible = ref(false);
+        const currentWorkflow = ref({});
+        const approveComment = ref('');
+        const tableData = computed(() => workflowStore.getMyPendingWorkflows(userStore.currentUserId));
+        const refreshData = () => { workflowStore.refresh(); };
+        onMounted(refreshData);
+        const handleView = (row) => { currentWorkflow.value = row; approveComment.value = ''; detailDialogVisible.value = true; };
+        const handleApprove = (row) => { currentWorkflow.value = row; approveComment.value = '同意'; detailDialogVisible.value = true; };
+        const handleReject = (row) => { currentWorkflow.value = row; approveComment.value = ''; detailDialogVisible.value = true; };
+        const doApprove = () => {
+          workflowStore.approveWorkflow(currentWorkflow.value.id, approveComment.value || '同意', true);
+          ElementPlus.ElMessage.success('审批通过');
+          detailDialogVisible.value = false;
+          refreshData();
+        };
+        const doReject = () => {
+          if (!approveComment.value) { ElementPlus.ElMessage.warning('请输入驳回原因'); return; }
+          workflowStore.approveWorkflow(currentWorkflow.value.id, approveComment.value, false);
+          ElementPlus.ElMessage.success('已驳回');
+          detailDialogVisible.value = false;
+          refreshData();
+        };
+        return { loading, detailDialogVisible, currentWorkflow, approveComment, tableData, handleView, handleApprove, handleReject, doApprove, doReject };
+      }
+    };
+
+    const WorkflowHistory = {
+      template: `
+        <div>
+          <div class="page-container">
+            <div class="page-header"><h2 class="page-title">审批历史</h2></div>
+            <el-form :inline="true" :model="searchForm" class="search-form">
+              <el-form-item label="申请类型">
+                <el-select v-model="searchForm.type" placeholder="请选择" clearable style="width: 150px">
+                  <el-option v-for="(info, type) in workflowStore.workflowTypeMap" :key="type" :label="info.label" :value="type" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="审批状态">
+                <el-select v-model="searchForm.status" placeholder="请选择" clearable style="width: 150px">
+                  <el-option v-for="(info, status) in workflowStore.workflowStatusMap" :key="status" :label="info.label" :value="status" />
+                </el-select>
+              </el-form-item>
+              <el-form-item><el-button type="primary" @click="handleSearch"><el-icon><Search /></el-icon>搜索</el-button><el-button @click="handleReset"><el-icon><Refresh /></el-icon>重置</el-button></el-form-item>
+            </el-form>
+            <el-table :data="tableData" border>
+              <el-table-column prop="workflowNo" label="流程编号" width="140" />
+              <el-table-column prop="typeName" label="申请类型" width="120" />
+              <el-table-column prop="title" label="申请标题" min-width="200" />
+              <el-table-column prop="applicant" label="申请人" width="100" />
+              <el-table-column prop="applyDate" label="申请日期" width="120" />
+              <el-table-column prop="status" label="审批状态" width="100">
+                <template #default="{ row }"><span :class="['status-tag', workflowStore.getStatusInfo(row.status).class]">{{ workflowStore.getStatusInfo(row.status).label }}</span></template>
+              </el-table-column>
+              <el-table-column label="操作" width="100">
+                <template #default="{ row }">
+                  <el-button type="primary" link size="small" @click="handleView(row)"><el-icon><View /></el-icon>详情</el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+          <el-dialog v-model="detailDialogVisible" title="申请详情" width="650px">
+            <el-descriptions :column="2" border>
+              <el-descriptions-item label="流程编号">{{ currentWorkflow.workflowNo }}</el-descriptions-item>
+              <el-descriptions-item label="申请类型">{{ currentWorkflow.typeName }}</el-descriptions-item>
+              <el-descriptions-item label="申请标题" :span="2">{{ currentWorkflow.title }}</el-descriptions-item>
+              <el-descriptions-item label="申请人">{{ currentWorkflow.applicant }}</el-descriptions-item>
+              <el-descriptions-item label="所属部门">{{ currentWorkflow.department }}</el-descriptions-item>
+              <el-descriptions-item label="申请日期">{{ currentWorkflow.applyDate }}</el-descriptions-item>
+              <el-descriptions-item label="审批状态">
+                <span :class="['status-tag', workflowStore.getStatusInfo(currentWorkflow.status).class]">{{ workflowStore.getStatusInfo(currentWorkflow.status).label }}</span>
+              </el-descriptions-item>
+              <el-descriptions-item label="申请原因" :span="2">{{ currentWorkflow.reason }}</el-descriptions-item>
+            </el-descriptions>
+            <div style="margin-top: 20px;" v-if="currentWorkflow.assets">
+              <h4 style="margin-bottom: 12px; font-weight: 600;">涉及资产：</h4>
+              <el-table :data="currentWorkflow.assets" border size="small">
+                <el-table-column prop="assetNo" label="资产编号" width="140" />
+                <el-table-column prop="name" label="资产名称" />
+              </el-table>
+            </div>
+            <div style="margin-top: 20px;" v-if="currentWorkflow.steps">
+              <h4 style="margin-bottom: 12px; font-weight: 600;">审批记录：</h4>
+              <div v-for="step in currentWorkflow.steps" :key="step.id" class="timeline-card" style="margin-bottom: 16px; padding: 12px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+                  <span style="font-weight: 600;">{{ step.name }}</span>
+                  <span v-if="step.status === 'approved'" class="status-tag status-approved">已通过</span>
+                  <span v-else-if="step.status === 'rejected'" class="status-tag status-rejected">已驳回</span>
+                  <span v-else class="status-tag status-pending">待审批</span>
+                </div>
+                <div style="font-size: 13px; color: #606266;">
+                  <p>审批人：{{ step.approver }}</p>
+                  <p v-if="step.comment">审批意见：{{ step.comment }}</p>
+                  <p v-if="step.handleTime">处理时间：{{ step.handleTime }}</p>
+                </div>
+              </div>
+            </div>
+            <template #footer><el-button @click="detailDialogVisible = false">关闭</el-button></template>
+          </el-dialog>
+        </div>
+      `,
+      setup() {
+        const workflowStore = useWorkflowStore();
+        const detailDialogVisible = ref(false);
+        const currentWorkflow = ref({});
+        const searchForm = reactive({ type: '', status: '' });
+        const filteredWorkflows = computed(() => workflowStore.searchWorkflows(searchForm));
+        const tableData = computed(() => filteredWorkflows.value);
+        const refreshData = () => { workflowStore.refresh(); };
+        onMounted(refreshData);
+        const handleSearch = () => {};
+        const handleReset = () => { searchForm.type = ''; searchForm.status = ''; };
+        const handleView = (row) => { currentWorkflow.value = row; detailDialogVisible.value = true; };
+        return { workflowStore, detailDialogVisible, currentWorkflow, searchForm, filteredWorkflows, tableData, handleSearch, handleReset, handleView };
+      }
+    };
+
+    const AssetLifecycle = {
+      template: `
+        <div>
+          <div class="page-container">
+            <div class="page-header">
+              <h2 class="page-title">资产全生命周期管理</h2>
+              <el-button type="primary" @click="handleAddRecord" v-if="hasPermission('asset:edit')">
+                <el-icon><Plus /></el-icon>新增生命周期记录
+              </el-button>
+            </div>
+            <el-form :inline="true" :model="searchForm" class="search-form">
+              <el-form-item label="资产名称">
+                <el-select v-model="searchForm.assetId" placeholder="请选择资产" clearable filterable style="width: 300px">
+                  <el-option v-for="asset in assets" :key="asset.id" :label="asset.name + ' (' + asset.assetNo + ')'" :value="asset.id" />
+                </el-select>
+              </el-form-item>
+              <el-form-item>
+                <el-button type="primary" @click="handleSearch"><el-icon><Search /></el-icon>搜索</el-button>
+                <el-button @click="handleReset"><el-icon><Refresh /></el-icon>重置</el-button>
+              </el-form-item>
+            </el-form>
+            <el-card v-if="selectedAsset" class="card-item">
+              <template #header><span style="font-weight: 600;">资产基本信息</span></template>
+              <el-descriptions :column="4" border>
+                <el-descriptions-item label="资产编号">{{ selectedAsset.assetNo }}</el-descriptions-item>
+                <el-descriptions-item label="资产名称">{{ selectedAsset.name }}</el-descriptions-item>
+                <el-descriptions-item label="资产分类">{{ selectedAsset.category }}</el-descriptions-item>
+                <el-descriptions-item label="品牌">{{ selectedAsset.brand }}</el-descriptions-item>
+                <el-descriptions-item label="采购价格">¥{{ formatMoney(selectedAsset.purchasePrice) }}</el-descriptions-item>
+                <el-descriptions-item label="所属部门">{{ selectedAsset.department }}</el-descriptions-item>
+                <el-descriptions-item label="使用人">{{ selectedAsset.user }}</el-descriptions-item>
+                <el-descriptions-item label="当前状态">
+                  <span :class="['status-tag', assetStore.getStatusInfo(selectedAsset.status).class]">{{ assetStore.getStatusInfo(selectedAsset.status).label }}</span>
+                </el-descriptions-item>
+              </el-descriptions>
+            </el-card>
+            <el-card class="card-item" style="margin-top: 20px;">
+              <template #header><span style="font-weight: 600;">生命周期记录</span></template>
+              <el-timeline v-if="records.length > 0">
+                <el-timeline-item v-for="record in records" :key="record.id" :timestamp="record.operateTime" placement="top">
+                  <el-card>
+                    <h4 style="margin-bottom: 10px; font-weight: 600;">
+                      <el-tag :type="record.type === 'purchase' ? 'success' : record.type === 'scrap' ? 'danger' : 'primary'">
+                        {{ record.typeName }}
+                      </el-tag>
+                    </h4>
+                    <p><strong>操作人员：</strong>{{ record.operator }}</p>
+                    <p><strong>操作描述：</strong>{{ record.description }}</p>
+                    <p v-if="record.beforeStatus"><strong>状态变更：</strong>{{ assetStore.getStatusInfo(record.beforeStatus).label }} → {{ assetStore.getStatusInfo(record.afterStatus).label }}</p>
+                    <p v-if="record.remark"><strong>备注：</strong>{{ record.remark }}</p>
+                  </el-card>
+                </el-timeline-item>
+              </el-timeline>
+              <div v-else class="empty-data">
+                <el-icon :size="48" color="#c0c4cc"><Document /></el-icon>
+                <p style="margin-top: 12px;">暂无生命周期记录</p>
+              </div>
+            </el-card>
+          </div>
+          <el-dialog v-model="dialogVisible" title="新增生命周期记录" width="600px">
+            <el-form :model="recordForm" label-width="120px">
+              <el-form-item label="资产">
+                <el-select v-model="recordForm.assetId" placeholder="请选择资产" filterable style="width: 100%">
+                  <el-option v-for="asset in assets" :key="asset.id" :label="asset.name" :value="asset.id" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="操作类型">
+                <el-select v-model="recordForm.type" placeholder="请选择" style="width: 100%">
+                  <el-option label="采购入库" value="purchase" />
+                  <el-option label="资产领用" value="receive" />
+                  <el-option label="资产归还" value="return" />
+                  <el-option label="维护保养" value="maintain" />
+                  <el-option label="资产调拨" value="transfer" />
+                  <el-option label="资产报废" value="scrap" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="操作人员">
+                <el-input v-model="recordForm.operator" placeholder="请输入操作人员" />
+              </el-form-item>
+              <el-form-item label="操作描述">
+                <el-input v-model="recordForm.description" type="textarea" :rows="3" placeholder="请输入操作描述" />
+              </el-form-item>
+              <el-form-item label="备注">
+                <el-input v-model="recordForm.remark" type="textarea" :rows="2" placeholder="请输入备注" />
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="dialogVisible = false">取消</el-button>
+              <el-button type="primary" @click="handleSubmitRecord">确定</el-button>
+            </template>
+          </el-dialog>
+        </div>
+      `,
+      setup() {
+        const assetStore = useAssetStore();
+        const userStore = useUserStore();
+        const dialogVisible = ref(false);
+        const searchForm = reactive({ assetId: '' });
+        const recordForm = reactive({ assetId: '', type: '', operator: '', description: '', remark: '' });
+        const assets = computed(() => assetStore.assets);
+        const selectedAsset = computed(() => { if (!searchForm.assetId) return null; return assetStore.getAssetById(searchForm.assetId); });
+        const records = computed(() => {
+          if (searchForm.assetId) return assetStore.getLifecycleRecordsByAssetId(searchForm.assetId);
+          return [...assetStore.lifecycleRecords].sort((a, b) => new Date(b.operateTime) - new Date(a.operateTime));
+        });
+        const hasPermission = (code) => userStore.hasPermission(code);
+        const typeNameMap = { purchase: '采购入库', receive: '资产领用', return: '资产归还', maintain: '维护保养', transfer: '资产调拨', scrap: '资产报废' };
+        onMounted(() => { assetStore.refresh(); });
+        const handleSearch = () => {};
+        const handleReset = () => { searchForm.assetId = ''; };
+        const handleAddRecord = () => {
+          recordForm.assetId = searchForm.assetId || '';
+          recordForm.type = '';
+          recordForm.operator = userStore.currentUser?.name || '';
+          recordForm.description = '';
+          recordForm.remark = '';
+          dialogVisible.value = true;
+        };
+        const handleSubmitRecord = () => {
+          if (!recordForm.assetId || !recordForm.type) { ElementPlus.ElMessage.warning('请填写必填项'); return; }
+          const asset = assetStore.getAssetById(recordForm.assetId);
+          if (!asset) { ElementPlus.ElMessage.warning('请选择有效的资产'); return; }
+          assetStore.addLifecycleRecord({
+            assetId: recordForm.assetId,
+            assetName: asset.name,
+            assetNo: asset.assetNo,
+            type: recordForm.type,
+            typeName: typeNameMap[recordForm.type] || '其他',
+            operator: recordForm.operator,
+            description: recordForm.description,
+            remark: recordForm.remark
+          });
+          ElementPlus.ElMessage.success('添加成功');
+          dialogVisible.value = false;
+          assetStore.refresh();
+        };
+        return { assetStore, dialogVisible, searchForm, recordForm, assets, selectedAsset, records, hasPermission, formatMoney, handleSearch, handleReset, handleAddRecord, handleSubmitRecord };
+      }
+    };
+
+    const UserManagement = {
+      template: `
+        <div>
+          <div class="page-container">
+            <div class="page-header">
+              <h2 class="page-title">用户管理</h2>
+              <el-button type="primary" @click="handleAdd"><el-icon><Plus /></el-icon>新增用户</el-button>
+            </div>
+            <el-table :data="userStore.users" border>
+              <el-table-column prop="username" label="用户名" width="120" />
+              <el-table-column prop="name" label="姓名" width="100" />
+              <el-table-column prop="email" label="邮箱" width="180" />
+              <el-table-column prop="phone" label="电话" width="130" />
+              <el-table-column prop="department" label="部门" width="100" />
+              <el-table-column label="角色" width="150">
+                <template #default="{ row }">
+                  <el-tag v-for="roleId in row.roleIds" :key="roleId" size="small" style="margin-right: 4px;">
+                    {{ userStore.roles.find(r => r.id === roleId)?.name }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column prop="status" label="状态" width="100">
+                <template #default="{ row }">
+                  <el-tag :type="row.status === 'active' ? 'success' : 'danger'">
+                    {{ row.status === 'active' ? '正常' : '禁用' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="180">
+                <template #default="{ row }">
+                  <div class="table-actions">
+                    <el-button type="primary" link size="small" @click="handleEdit(row)"><el-icon><Edit /></el-icon>编辑</el-button>
+                    <el-button type="danger" link size="small" @click="handleDelete(row)"><el-icon><Delete /></el-icon>删除</el-button>
+                  </div>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+          <el-dialog v-model="dialogVisible" :title="dialogTitle" width="500px">
+            <el-form :model="form" label-width="80px">
+              <el-form-item label="用户名"><el-input v-model="form.username" :disabled="isEdit" /></el-form-item>
+              <el-form-item label="姓名"><el-input v-model="form.name" /></el-form-item>
+              <el-form-item label="邮箱"><el-input v-model="form.email" /></el-form-item>
+              <el-form-item label="电话"><el-input v-model="form.phone" /></el-form-item>
+              <el-form-item label="部门">
+                <el-select v-model="form.department" placeholder="请选择" style="width: 100%">
+                  <el-option label="总经办" value="总经办" /><el-option label="技术部" value="技术部" /><el-option label="行政部" value="行政部" /><el-option label="设计部" value="设计部" /><el-option label="财务部" value="财务部" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="角色">
+                <el-select v-model="form.roleIds" multiple placeholder="请选择角色" style="width: 100%">
+                  <el-option v-for="role in userStore.roles" :key="role.id" :label="role.name" :value="role.id" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="状态">
+                <el-radio-group v-model="form.status">
+                  <el-radio label="active">正常</el-radio>
+                  <el-radio label="inactive">禁用</el-radio>
+                </el-radio-group>
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="dialogVisible = false">取消</el-button>
+              <el-button type="primary" @click="handleSubmit">确定</el-button>
+            </template>
+          </el-dialog>
+        </div>
+      `,
+      setup() {
+        const userStore = useUserStore();
+        const dialogVisible = ref(false);
+        const isEdit = ref(false);
+        const form = reactive({ id: '', username: '', name: '', email: '', phone: '', department: '', roleIds: [], status: 'active' });
+        const dialogTitle = computed(() => isEdit.value ? '编辑用户' : '新增用户');
+        const resetForm = () => { Object.assign(form, { id: '', username: '', name: '', email: '', phone: '', department: '', roleIds: [], status: 'active' }); };
+        const handleAdd = () => { resetForm(); isEdit.value = false; dialogVisible.value = true; };
+        const handleEdit = (row) => { resetForm(); Object.assign(form, { ...row }); isEdit.value = true; dialogVisible.value = true; };
+        const handleDelete = (row) => {
+          ElementPlus.ElMessageBox.confirm('确定要删除该用户吗？', '提示', { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' })
+            .then(() => { userStore.deleteUser(row.id); ElementPlus.ElMessage.success('删除成功'); })
+            .catch(() => {});
+        };
+        const handleSubmit = () => {
+          if (!form.username || !form.name) { ElementPlus.ElMessage.warning('请填写必填项'); return; }
+          if (isEdit.value) { userStore.updateUser(form.id, form); ElementPlus.ElMessage.success('修改成功'); }
+          else { userStore.addUser({ ...form, password: '123456' }); ElementPlus.ElMessage.success('新增成功，默认密码：123456'); }
+          dialogVisible.value = false;
+          userStore.refresh();
+        };
+        onMounted(() => { userStore.refresh(); });
+        return { userStore, dialogVisible, isEdit, form, dialogTitle, handleAdd, handleEdit, handleDelete, handleSubmit };
+      }
+    };
+
+    const RoleManagement = {
+      template: `
+        <div>
+          <div class="page-container">
+            <div class="page-header">
+              <h2 class="page-title">角色管理</h2>
+              <el-button type="primary" @click="handleAdd"><el-icon><Plus /></el-icon>新增角色</el-button>
+            </div>
+            <el-table :data="userStore.roles" border>
+              <el-table-column prop="name" label="角色名称" width="150" />
+              <el-table-column prop="code" label="角色编码" width="150" />
+              <el-table-column prop="description" label="描述" min-width="200" />
+              <el-table-column prop="status" label="状态" width="100">
+                <template #default="{ row }">
+                  <el-tag :type="row.status === 'active' ? 'success' : 'danger'">
+                    {{ row.status === 'active' ? '正常' : '禁用' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="180">
+                <template #default="{ row }">
+                  <div class="table-actions">
+                    <el-button type="primary" link size="small" @click="handleEdit(row)"><el-icon><Edit /></el-icon>编辑</el-button>
+                    <el-button type="danger" link size="small" @click="handleDelete(row)"><el-icon><Delete /></el-icon>删除</el-button>
+                  </div>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
+          <el-dialog v-model="dialogVisible" :title="dialogTitle" width="600px">
+            <el-form :model="form" label-width="100px">
+              <el-form-item label="角色名称"><el-input v-model="form.name" /></el-form-item>
+              <el-form-item label="角色编码"><el-input v-model="form.code" /></el-form-item>
+              <el-form-item label="描述"><el-input v-model="form.description" type="textarea" :rows="2" /></el-form-item>
+              <el-form-item label="权限">
+                <el-checkbox-group v-model="form.permissions" style="width: 100%">
+                  <el-row :gutter="20">
+                    <el-col :span="8" v-for="permission in userStore.permissions" :key="permission.id" style="margin-bottom: 12px;">
+                      <el-checkbox :value="permission.id" :label="permission.name">{{ permission.name }}</el-checkbox>
+                    </el-col>
+                  </el-row>
+                </el-checkbox-group>
+              </el-form-item>
+              <el-form-item label="状态">
+                <el-radio-group v-model="form.status">
+                  <el-radio label="active">正常</el-radio>
+                  <el-radio label="inactive">禁用</el-radio>
+                </el-radio-group>
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="dialogVisible = false">取消</el-button>
+              <el-button type="primary" @click="handleSubmit">确定</el-button>
+            </template>
+          </el-dialog>
+        </div>
+      `,
+      setup() {
+        const userStore = useUserStore();
+        const dialogVisible = ref(false);
+        const isEdit = ref(false);
+        const form = reactive({ id: '', name: '', code: '', description: '', permissions: [], status: 'active' });
+        const dialogTitle = computed(() => isEdit.value ? '编辑角色' : '新增角色');
+        const resetForm = () => { Object.assign(form, { id: '', name: '', code: '', description: '', permissions: [], status: 'active' }); };
+        const handleAdd = () => { resetForm(); isEdit.value = false; dialogVisible.value = true; };
+        const handleEdit = (row) => { resetForm(); Object.assign(form, { ...row }); isEdit.value = true; dialogVisible.value = true; };
+        const handleDelete = (row) => {
+          ElementPlus.ElMessageBox.confirm('确定要删除该角色吗？', '提示', { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' })
+            .then(() => { userStore.deleteRole(row.id); ElementPlus.ElMessage.success('删除成功'); })
+            .catch(() => {});
+        };
+        const handleSubmit = () => {
+          if (!form.name || !form.code) { ElementPlus.ElMessage.warning('请填写必填项'); return; }
+          if (isEdit.value) { userStore.updateRole(form.id, form); ElementPlus.ElMessage.success('修改成功'); }
+          else { userStore.addRole({ ...form }); ElementPlus.ElMessage.success('新增成功'); }
+          dialogVisible.value = false;
+          userStore.refresh();
+        };
+        onMounted(() => { userStore.refresh(); });
+        return { userStore, dialogVisible, isEdit, form, dialogTitle, handleAdd, handleEdit, handleDelete, handleSubmit };
+      }
+    };
+
+    const routes = [
+      { path: '/', redirect: '/dashboard' },
+      { path: '/dashboard', component: Dashboard },
+      { path: '/asset/list', component: AssetList },
+      { path: '/asset/lifecycle', component: AssetLifecycle },
+      { path: '/workflow/apply', component: WorkflowApply },
+      { path: '/workflow/approve', component: WorkflowApprove },
+      { path: '/workflow/history', component: WorkflowHistory },
+      { path: '/system/user', component: UserManagement },
+      { path: '/system/role', component: RoleManagement }
+    ];
+
+    const router = createRouter({ history: createWebHashHistory(), routes });
+
+    const pinia = createPinia();
+
+    const App = {
+      setup() {
+        const userStore = useUserStore();
+        const route = useRoute();
+        const activeMenu = computed(() => route.path);
+        const roles = computed(() => userStore.roles);
+        const currentRole = computed(() => userStore.currentRole);
+        const currentRoleId = computed(() => userStore.currentRoleId);
+        const currentUser = computed(() => userStore.currentUser);
+        const hasPermission = (code) => userStore.hasPermission(code);
+        const switchRole = (roleId) => {
+          userStore.switchRole(roleId);
+          ElementPlus.ElMessage.success('已切换到角色：' + userStore.currentRole?.name);
+        };
+        onMounted(() => { userStore.refresh(); });
+        return { activeMenu, roles, currentRole, currentRoleId, currentUser, hasPermission, switchRole };
+      }
+    };
+
+    const app = createApp(App);
+
+    for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
+      app.component(key, component);
+    }
+
+    app.use(pinia);
+    app.use(router);
+    app.use(ElementPlus);
+    app.mount('#app');
+  </script>
+</body>
+</html>
