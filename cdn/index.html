@@ -252,15 +252,15 @@
       const deleteRole = (roleId) => { const index = userState.roles.findIndex(r => r.id === roleId); if (index !== -1) { userState.roles.splice(index, 1); storage.set('roles', userState.roles); } };
       const refresh = () => { userState.users = storage.get('users') || []; userState.roles = storage.get('roles') || []; userState.permissions = storage.get('permissions') || []; };
       return { 
-        users: computed(() => userState.users), 
-        roles: computed(() => userState.roles), 
-        permissions: computed(() => userState.permissions), 
-        currentUserId: computed(() => userState.currentUserId), 
-        currentRoleId: computed(() => userState.currentRoleId), 
-        currentUser, 
-        currentRole, 
-        userPermissions, 
-        userPermissionCodes, 
+        get users() { return userState.users; },
+        get roles() { return userState.roles; },
+        get permissions() { return userState.permissions; },
+        get currentUserId() { return userState.currentUserId; },
+        get currentRoleId() { return userState.currentRoleId; },
+        get currentUser() { return currentUser.value; },
+        get currentRole() { return currentRole.value; },
+        get userPermissions() { return userPermissions.value; },
+        get userPermissionCodes() { return userPermissionCodes.value; },
         hasPermission, 
         switchRole, 
         addUser, 
@@ -292,8 +292,8 @@
       const getStatistics = () => { const total = assetState.assets.length; const byStatus = {}; const byCategory = {}; let totalValue = 0; assetState.assets.forEach(asset => { byStatus[asset.status] = (byStatus[asset.status] || 0) + 1; byCategory[asset.category] = (byCategory[asset.category] || 0) + 1; totalValue += asset.purchasePrice || 0; }); return { total, byStatus, byCategory, totalValue }; };
       const refresh = () => { assetState.assets = storage.get('assets') || []; assetState.lifecycleRecords = storage.get('lifecycleRecords') || []; };
       return { 
-        assets: computed(() => assetState.assets), 
-        lifecycleRecords: computed(() => assetState.lifecycleRecords), 
+        get assets() { return assetState.assets; },
+        get lifecycleRecords() { return assetState.lifecycleRecords; },
         assetStatusMap, 
         getStatusInfo, 
         getAssetById, 
@@ -378,7 +378,7 @@
       };
       const refresh = () => { workflowState.workflows = storage.get('workflows') || []; };
       return { 
-        workflows: computed(() => workflowState.workflows), 
+        get workflows() { return workflowState.workflows; },
         workflowTypeMap, 
         workflowStatusMap, 
         getTypeInfo, 
@@ -628,13 +628,31 @@
         };
         const handleBatchReceive = () => {
           if (selectedAssets.value.length === 0) { ElementPlus.ElMessage.warning('请先选择要领用的资产'); return; }
-          receiveForm.reason = ''; receiveDialogVisible.value = true;
+          const validAssets = selectedAssets.value.filter(a => a.status === 'normal');
+          const invalidAssets = selectedAssets.value.filter(a => a.status !== 'normal');
+          if (invalidAssets.length > 0) {
+            ElementPlus.ElMessage.warning('只能领用闲置状态的资产，已自动过滤');
+          }
+          if (validAssets.length === 0) {
+            ElementPlus.ElMessage.warning('没有可领用的资产（仅限闲置状态）');
+            return;
+          }
+          selectedAssets.value = validAssets;
+          receiveForm.reason = ''; 
+          receiveDialogVisible.value = true;
         };
         const handleSubmitReceive = () => {
           if (!receiveForm.reason) { ElementPlus.ElMessage.warning('请输入申请原因'); return; }
-          workflowStore.createWorkflow({ type: 'receive', typeName: '资产领用', title: '领用' + selectedAssets.value.length + '件资产', assets: selectedAssets.value.map(a => ({ id: a.id, name: a.name, assetNo: a.assetNo })), reason: receiveForm.reason });
+          if (selectedAssets.value.length === 0) { ElementPlus.ElMessage.warning('没有可领用的资产'); return; }
+          const validAssets = selectedAssets.value.filter(a => a.status === 'normal');
+          if (validAssets.length === 0) {
+            ElementPlus.ElMessage.warning('没有可领用的资产（仅限闲置状态）');
+            return;
+          }
+          workflowStore.createWorkflow({ type: 'receive', typeName: '资产领用', title: '领用' + validAssets.length + '件资产', assets: validAssets.map(a => ({ id: a.id, name: a.name, assetNo: a.assetNo })), reason: receiveForm.reason });
           ElementPlus.ElMessage.success('申请已提交，请等待审批');
-          receiveDialogVisible.value = false; selectedAssets.value = [];
+          receiveDialogVisible.value = false; 
+          selectedAssets.value = [];
         };
         return { dialogVisible, receiveDialogVisible, detailDialogVisible, isEdit, selectedAssets, currentAsset, searchForm, pagination, form, receiveForm, rules, filteredAssets, tableData, dialogTitle, hasPermission, assetStore, formatMoney, handleSearch, handleReset, handleSizeChange, handleCurrentChange, handleSelectionChange, handleView, handleAdd, handleEdit, handleDelete, handleSubmit, handleBatchReceive, handleSubmitReceive };
       }
@@ -750,7 +768,22 @@
         const currentWorkflow = ref({});
         const searchForm = reactive({ type: '', status: '' });
         const applyForm = reactive({ type: '', title: '', assets: [], reason: '', toDepartment: '' });
-        const availableAssets = computed(() => assetStore.assets.filter(a => a.status !== 'scrap'));
+        
+        const availableAssets = computed(() => {
+          const assets = assetStore.assets;
+          if (!applyForm.type) {
+            return [];
+          }
+          if (applyForm.type === 'receive') {
+            return assets.filter(a => a.status === 'normal');
+          } else if (applyForm.type === 'transfer') {
+            return assets.filter(a => a.status === 'normal' || a.status === 'using');
+          } else if (applyForm.type === 'scrap') {
+            return assets.filter(a => a.status !== 'scrap');
+          }
+          return assets.filter(a => a.status !== 'scrap');
+        });
+        
         const filteredWorkflows = computed(() => {
           const params = { ...searchForm, applicantId: userStore.currentUserId };
           return workflowStore.searchWorkflows(params);
@@ -775,22 +808,36 @@
         const handleSearch = () => {};
         const handleReset = () => { searchForm.type = ''; searchForm.status = ''; };
         const handleAddApply = () => {
-          applyForm.type = ''; applyForm.title = ''; applyForm.assets = []; applyForm.reason = ''; applyForm.toDepartment = '';
+          applyForm.type = '';
+          applyForm.title = '';
+          applyForm.assets = [];
+          applyForm.reason = '';
+          applyForm.toDepartment = '';
           dialogVisible.value = true;
         };
         const handleSubmitApply = () => {
-          if (!applyForm.type || !applyForm.title || applyForm.assets.length === 0) {
-            ElementPlus.ElMessage.warning('请填写必填项并选择资产'); return;
+          if (!applyForm.type) {
+            ElementPlus.ElMessage.warning('请选择申请类型'); 
+            return;
           }
+          if (!applyForm.title) {
+            ElementPlus.ElMessage.warning('请输入申请标题'); 
+            return;
+          }
+          if (!Array.isArray(applyForm.assets) || applyForm.assets.length === 0) {
+            ElementPlus.ElMessage.warning('请选择资产'); 
+            return;
+          }
+          const typeName = workflowStore.getTypeInfo(applyForm.type).label;
           workflowStore.createWorkflow({
             type: applyForm.type,
-            typeName: workflowStore.getTypeInfo(applyForm.type).label,
+            typeName: typeName,
             title: applyForm.title,
             assets: applyForm.assets.map(a => ({ id: a.id, name: a.name, assetNo: a.assetNo })),
             reason: applyForm.reason,
             toDepartment: applyForm.toDepartment
           });
-          ElementPlus.ElMessage.success('申请已提交');
+          ElementPlus.ElMessage.success('申请已提交，请等待审批');
           dialogVisible.value = false;
           refreshData();
         };
@@ -1194,9 +1241,30 @@
         const isEdit = ref(false);
         const form = reactive({ id: '', username: '', name: '', email: '', phone: '', department: '', roleIds: [], status: 'active' });
         const dialogTitle = computed(() => isEdit.value ? '编辑用户' : '新增用户');
-        const resetForm = () => { Object.assign(form, { id: '', username: '', name: '', email: '', phone: '', department: '', roleIds: [], status: 'active' }); };
+        const resetForm = () => {
+          form.id = '';
+          form.username = '';
+          form.name = '';
+          form.email = '';
+          form.phone = '';
+          form.department = '';
+          form.roleIds = [];
+          form.status = 'active';
+        };
         const handleAdd = () => { resetForm(); isEdit.value = false; dialogVisible.value = true; };
-        const handleEdit = (row) => { resetForm(); Object.assign(form, { ...row }); isEdit.value = true; dialogVisible.value = true; };
+        const handleEdit = (row) => { 
+          resetForm(); 
+          form.id = row.id;
+          form.username = row.username;
+          form.name = row.name;
+          form.email = row.email || '';
+          form.phone = row.phone || '';
+          form.department = row.department || '';
+          form.roleIds = Array.isArray(row.roleIds) ? [...row.roleIds] : [];
+          form.status = row.status || 'active';
+          isEdit.value = true; 
+          dialogVisible.value = true; 
+        };
         const handleDelete = (row) => {
           ElementPlus.ElMessageBox.confirm('确定要删除该用户吗？', '提示', { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' })
             .then(() => { userStore.deleteUser(row.id); ElementPlus.ElMessage.success('删除成功'); })
@@ -1204,8 +1272,18 @@
         };
         const handleSubmit = () => {
           if (!form.username || !form.name) { ElementPlus.ElMessage.warning('请填写必填项'); return; }
-          if (isEdit.value) { userStore.updateUser(form.id, form); ElementPlus.ElMessage.success('修改成功'); }
-          else { userStore.addUser({ ...form, password: '123456' }); ElementPlus.ElMessage.success('新增成功，默认密码：123456'); }
+          const submitData = {
+            id: form.id,
+            username: form.username,
+            name: form.name,
+            email: form.email,
+            phone: form.phone,
+            department: form.department,
+            roleIds: Array.isArray(form.roleIds) ? form.roleIds : [],
+            status: form.status
+          };
+          if (isEdit.value) { userStore.updateUser(form.id, submitData); ElementPlus.ElMessage.success('修改成功'); }
+          else { userStore.addUser({ ...submitData, password: '123456' }); ElementPlus.ElMessage.success('新增成功，默认密码：123456'); }
           dialogVisible.value = false;
           userStore.refresh();
         };
@@ -1277,9 +1355,26 @@
         const isEdit = ref(false);
         const form = reactive({ id: '', name: '', code: '', description: '', permissions: [], status: 'active' });
         const dialogTitle = computed(() => isEdit.value ? '编辑角色' : '新增角色');
-        const resetForm = () => { Object.assign(form, { id: '', name: '', code: '', description: '', permissions: [], status: 'active' }); };
+        const resetForm = () => {
+          form.id = '';
+          form.name = '';
+          form.code = '';
+          form.description = '';
+          form.permissions = [];
+          form.status = 'active';
+        };
         const handleAdd = () => { resetForm(); isEdit.value = false; dialogVisible.value = true; };
-        const handleEdit = (row) => { resetForm(); Object.assign(form, { ...row }); isEdit.value = true; dialogVisible.value = true; };
+        const handleEdit = (row) => { 
+          resetForm(); 
+          form.id = row.id;
+          form.name = row.name;
+          form.code = row.code;
+          form.description = row.description || '';
+          form.permissions = Array.isArray(row.permissions) ? [...row.permissions] : [];
+          form.status = row.status || 'active';
+          isEdit.value = true; 
+          dialogVisible.value = true; 
+        };
         const handleDelete = (row) => {
           ElementPlus.ElMessageBox.confirm('确定要删除该角色吗？', '提示', { confirmButtonText: '确定', cancelButtonText: '取消', type: 'warning' })
             .then(() => { userStore.deleteRole(row.id); ElementPlus.ElMessage.success('删除成功'); })
@@ -1287,8 +1382,16 @@
         };
         const handleSubmit = () => {
           if (!form.name || !form.code) { ElementPlus.ElMessage.warning('请填写必填项'); return; }
-          if (isEdit.value) { userStore.updateRole(form.id, form); ElementPlus.ElMessage.success('修改成功'); }
-          else { userStore.addRole({ ...form }); ElementPlus.ElMessage.success('新增成功'); }
+          const submitData = {
+            id: form.id,
+            name: form.name,
+            code: form.code,
+            description: form.description,
+            permissions: Array.isArray(form.permissions) ? form.permissions : [],
+            status: form.status
+          };
+          if (isEdit.value) { userStore.updateRole(form.id, submitData); ElementPlus.ElMessage.success('修改成功'); }
+          else { userStore.addRole({ ...submitData }); ElementPlus.ElMessage.success('新增成功'); }
           dialogVisible.value = false;
           userStore.refresh();
         };
